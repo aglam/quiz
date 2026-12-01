@@ -142,7 +142,7 @@ function loginView(m){
   $("#ok").onclick=()=>{pw=$("#pw").value;try{sessionStorage.setItem("quiz_pw",pw)}catch(e){}pollAdmin(true)};
 }
 async function pollAdmin(force){
-  if(!pw)return loginView();
+  if(!pw){if(!$("#pw"))loginView();return}
   const a=document.activeElement;
   try{
     const d=await api("state");

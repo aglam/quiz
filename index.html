@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Quiz na żywo</title>
+<style>
+:root{--bg:#0b1a4a;--bg2:#13286f;--card:#1a2f7d;--fg:#fff;--mut:#aab6e8;--acc:#f5b301;--ok:#1fa35a;--bad:#d64545;--line:#3b52b5;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+:root:not([data-theme="light"]){color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at 50% 0,var(--bg2),var(--bg));color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+.wrap{max-width:1200px;margin:0 auto;padding:16px}
+h1{margin:0 0 8px;font-size:1.1rem;color:var(--acc);letter-spacing:.08em;text-transform:uppercase}
+.qn{color:var(--acc);font-size:.85rem;font-weight:700;margin-bottom:6px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{background:transparent;color:var(--fg);border:2px solid var(--line);border-radius:999px;min-width:38px;padding:6px 10px}
+.chip.on{background:var(--acc);color:#1a1a1a;border-color:var(--acc)}
+.sq{background:rgba(0,0,0,.2);border-radius:24px;padding:14px;margin-bottom:14px}
+.sq .q{margin:0 0 10px;border-radius:20px;padding:12px 16px;font-size:1.1rem}
+.q{background:var(--card);border:2px solid var(--line);border-radius:60px;padding:22px 32px;font-size:clamp(1.2rem,2.6vw,2rem);text-align:center;margin:12px 0 18px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ans{position:relative;overflow:hidden;background:var(--card);border:2px solid var(--line);border-radius:40px;padding:14px 22px;font-size:clamp(1rem,2vw,1.5rem);display:flex;align-items:center;gap:12px;text-align:left;color:var(--fg);font-family:inherit;width:100%;min-height:64px}
+.ans .bar{position:absolute;left:0;top:0;bottom:0;background:rgba(245,179,1,.28);width:0;transition:width .4s}
+.ans>*{position:relative}
+.ans b{color:var(--acc)}
+.ans .st{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+.ans.sel{border-color:var(--acc);box-shadow:0 0 0 3px rgba(245,179,1,.35)}
+.ans.ok{background:var(--ok);border-color:#fff}
+.ans.bad{background:var(--bad);border-color:#fff}
+.ans.dim{opacity:.55}
+button{font:inherit;cursor:pointer}
+.btn{background:var(--acc);color:#1a1a1a;border:0;border-radius:999px;padding:12px 24px;font-weight:700}
+.btn.sec{background:transparent;color:var(--fg);border:2px solid var(--line)}
+.btn:disabled{opacity:.4;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.side{display:flex;gap:20px;align-items:center;margin-top:18px;background:rgba(0,0,0,.2);padding:14px;border-radius:20px;flex-wrap:wrap}
+#qr{background:#fff;padding:8px;border-radius:10px;line-height:0;width:156px;height:156px}
+#qr svg{width:100%;height:100%}
+input[type=text],textarea{width:100%;background:rgba(0,0,0,.25);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:8px;font:inherit}
+textarea{min-height:200px;font-family:ui-monospace,monospace;font-size:.85rem}
+.mut{color:var(--mut);font-size:.9rem}
+.pill{display:inline-block;background:rgba(0,0,0,.3);padding:4px 12px;border-radius:999px;font-size:.9rem}
+.center{text-align:center;padding:60px 10px}
+details{margin-top:18px}
+summary{cursor:pointer;color:var(--mut)}
+@media(max-width:700px){.grid{grid-template-columns:1fr}.q{border-radius:30px;padding:16px}.ans{border-radius:24px}}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="center mut">Ładowanie…</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>
+const L=["A","B","C","D"];
+const SAMPLE=`Która planeta jest największa w Układzie Słonecznym?
+A) Mars
+B) Jowisz
+C) Wenus
+D) Merkury
+Poprawna: B
+
+Ile bitów ma jeden bajt?
+A) 4
+B) 6
+C) 8
+D) 16
+Poprawna: C`;
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const ls={get(k,d){try{return localStorage.getItem(k)??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const IS_ADMIN=location.pathname.replace(/\/$/,"")==="/prowadzacy";
+function parse(t){
+  return t.split(/\n\s*\n/).map(b=>{
+    const r=b.trim().split("\n").map(x=>x.trim()).filter(Boolean);
+    if(r.length<6)return null;
+    const a=[0,1,2,3].map(i=>(r[i+1]||"").replace(/^[A-Da-d][).:]\s*/,""));
+    const m=(r[5]||"").match(/[A-Da-d]\s*$/);
+    return {q:r[0],a,c:m?"ABCD".indexOf(m[0].toUpperCase()):0};
+  }).filter(Boolean);
+}
+let raw="",err="";
+
+/* ================= STUDENT ================= */
+let cid=ls.get("quiz_cid","");
+if(!cid){cid=Math.random().toString(36).slice(2)+Date.now().toString(36);ls.set("quiz_cid",cid)}
+let st={status:"idle"},myAns={};
+
+async function pollStudent(){
+  try{
+    const d=await (await fetch("/api/state?cid="+encodeURIComponent(cid),{cache:"no-store"})).json();
+    const k=JSON.stringify([d.sid,d.status,d.qs,d.correct]);
+    if(d.sid!==st.sid){myAns={...(d.mine||{})}}
+    else if(!Object.keys(myAns).length&&d.mine)myAns={...d.mine};
+    if(k!==raw||err){raw=k;err="";st=d;studView()}else st=d;
+  }catch(e){err="Brak połączenia z serwerem…";studView()}
+}
+async function vote(qi,c){
+  if(st.status!=="open")return;
+  const prev=myAns[qi];
+  myAns[qi]=c;studView();
+  try{
+    const r=await fetch("/api/vote",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cid,sid:st.sid,qi,c})});
+    if(!r.ok)throw 0;
+  }catch(e){if(prev===undefined)delete myAns[qi];else myAns[qi]=prev;err="Nie udało się zapisać odpowiedzi – spróbuj ponownie.";studView()}
+}
+function studView(){
+  const y=window.scrollY;
+  const errBox=err?`<p class="pill" style="background:var(--bad)">${esc(err)}</p>`:"";
+  if(st.status==="idle"||!st.qs){
+    $("#app").innerHTML='<div class="center"><h1>Quiz</h1><p style="font-size:1.3rem">Czekaj na start quizu…</p>'+errBox+'</div>';return}
+  const open=st.status==="open";let good=0;
+  const cards=st.qs.map((q,qi)=>{
+    const btns=[0,1,2,3].map(i=>{
+      let cls=myAns[qi]===i?"sel":"";
+      if(!open){const ok=st.correct[qi];cls=i===ok?"ok":(myAns[qi]===i?"bad":"dim")}
+      return `<button class="ans ${cls}" data-q="${qi}" data-i="${i}" ${open?"":"disabled"}><b>${L[i]}:</b><span>${esc(q.a[i])}</span></button>`}).join("");
+    if(!open&&myAns[qi]===st.correct[qi])good++;
+    return `<div class="sq"><div class="qn">Pytanie ${qi+1} / ${st.qs.length}</div><div class="q">${esc(q.q)}</div><div class="grid" style="grid-template-columns:1fr">${btns}</div></div>`}).join("");
+  const done=Object.keys(myAns).length;
+  const msg=open?`Odpowiedziano: ${done} z ${st.qs.length}. Odpowiedzi możesz zmieniać do końca głosowania.`:`Głosowanie zakończone. Wynik: ${good} z ${st.qs.length}.`;
+  $("#app").innerHTML=`<h1>Quiz</h1><p class="mut">${msg}</p>${errBox}${cards}`;
+  document.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>vote(+b.dataset.q,+b.dataset.i));
+  window.scrollTo(0,y);
+}
+
+/* ================= PROWADZĄCY ================= */
+let pw="",adm={status:"idle",counts:[],participants:0},idx=0;
+let qText=ls.get("quiz_q",SAMPLE),qs=parse(qText);
+try{pw=sessionStorage.getItem("quiz_pw")||""}catch(e){}
+
+async function api(p,body){
+  const r=await fetch("/api/admin/"+p,{method:body===undefined?"GET":"POST",headers:{"Content-Type":"application/json","x-admin":pw},body:body===undefined?undefined:JSON.stringify(body)});
+  if(r.status===401){pw="";try{sessionStorage.removeItem("quiz_pw")}catch(e){}loginView("Złe hasło.");throw new Error("401")}
+  const d=await r.json();
+  if(!r.ok)throw new Error(d.error||"błąd");
+  return d;
+}
+function loginView(m){
+  $("#app").innerHTML=`<div class="center"><h1>Quiz – panel prowadzącego</h1><p class="mut">${m||"Podaj hasło prowadzącego."}</p>
+  <p><input type="text" id="pw" style="max-width:260px;text-align:center" placeholder="hasło"></p><button class="btn" id="ok">Wejdź</button></div>`;
+  $("#ok").onclick=()=>{pw=$("#pw").value;try{sessionStorage.setItem("quiz_pw",pw)}catch(e){}pollAdmin(true)};
+}
+async function pollAdmin(force){
+  if(!pw)return loginView();
+  const a=document.activeElement;
+  try{
+    const d=await api("state");
+    const k=JSON.stringify(d);
+    if(k!==raw||force||err){raw=k;err="";adm=d;if(!(a&&a.id==="qt"))lectView()}
+  }catch(e){if(String(e.message)!=="401"){err="Błąd połączenia: "+e.message}}
+}
+async function act(p,body){try{await api(p,body);err=""}catch(e){err="Błąd: "+e.message}pollAdmin(true)}
+function report(){
+  const src=adm.qs||[];let sum=0;
+  const rows=src.map((q,qi)=>{
+    const n=adm.counts[qi]||[0,0,0,0],tot=n.reduce((a,b)=>a+b,0),ok=n[q.c]||0;sum+=ok;
+    const bars=[0,1,2,3].map(i=>{const p=tot?Math.round(100*n[i]/tot):0;
+      return `<div class="ans ${i===q.c?"ok":""}" style="min-height:44px;padding:8px 16px;font-size:1rem"><div class="bar" style="width:${p}%"></div><b>${L[i]}:</b><span>${esc(q.a[i])}${i===q.c?" ✓":""}</span><span class="st">${n[i]} · ${p}%</span></div>`}).join("");
+    return `<div class="sq"><div class="qn">Pytanie ${qi+1}: poprawnie ${ok} z ${tot} (${tot?Math.round(100*ok/tot):0}%)</div><div class="q">${esc(q.q)}</div><div class="grid">${bars}</div></div>`}).join("");
+  const N=adm.participants,avg=N&&src.length?(sum/N).toFixed(1):"0";
+  return `<h1 style="margin-top:18px">Raport końcowy</h1><p class="mut">Uczestników: ${N} · średni wynik: ${avg} z ${src.length}</p>${rows}`;
+}
+function lectView(){
+  const open=adm.status==="open",closed=adm.status==="closed",idle=adm.status==="idle";
+  const src=idle?qs:(adm.qs||[]);
+  if(idx>=src.length)idx=0;
+  const q=src[idx],n=(!idle&&adm.counts[idx])||[0,0,0,0],tot=n.reduce((a,b)=>a+b,0);
+  const answers=q?[0,1,2,3].map(i=>{
+    const pct=tot?Math.round(100*n[i]/tot):0;
+    const cls=closed?(i===q.c?"ok":"dim"):"";
+    return `<div class="ans ${cls}"><div class="bar" style="width:${idle?0:pct}%"></div><b>${L[i]}:</b><span>${esc(q.a[i])}</span><span class="st">${idle?"":n[i]+" · "+pct+"%"}</span></div>`}).join(""):"";
+  const chips=src.map((_,i)=>`<button class="chip ${i===idx?"on":""}" data-c="${i}">${i+1}</button>`).join("");
+  const link=location.origin+"/";
+  $("#app").innerHTML=`
+  <div class="row" style="justify-content:space-between"><h1>Quiz</h1>
+   <span class="pill">${open?"głosowanie trwa – wszystkie pytania otwarte":closed?"głosowanie zakończone":"oczekiwanie na start"}</span></div>
+  ${err?`<div class="pill" style="background:var(--bad);margin-bottom:8px">${esc(err)}</div>`:""}
+  <div class="qn">Pytanie ${src.length?idx+1:0} / ${src.length}</div>
+  <div class="q">${q?esc(q.q):"Dodaj pytania w ustawieniach poniżej"}</div>
+  <div class="grid">${answers}</div>
+  <div class="chips" style="margin-top:14px">${chips}</div>
+  ${closed?report():""}
+  <div class="side">
+   <div id="qr"></div>
+   <div style="flex:1;min-width:220px">
+    <div class="mut">Dołącz telefonem – zeskanuj kod QR lub wejdź na:</div>
+    <div style="font-weight:700;margin:4px 0;word-break:break-all">${esc(link)}</div>
+    <div style="margin:6px 0">Uczestników: <b style="font-size:1.6rem;color:var(--acc)">${adm.participants}</b>
+     <span class="mut"> · odpowiedzi na to pytanie: ${tot}</span></div>
+    <div class="row">
+     <button class="btn" id="go" ${open||!qs.length?"disabled":""}>${closed?"Start od nowa":"Start"}</button>
+     <button class="btn" id="end" ${open?"":"disabled"}>Zakończ</button>
+     <button class="btn sec" id="rs" ${idle?"disabled":""}>Wyczyść</button>
+    </div>
+   </div>
+  </div>
+  <details><summary>Ustawienia: pytania</summary>
+   <p class="mut">Pytanie, 4 odpowiedzi (A–D), linia „Poprawna: X”. Pytania oddziel pustą linią.</p>
+   <textarea id="qt">${esc(qText)}</textarea>
+   <p><button class="btn sec" id="sv">Zapisz pytania</button></p>
+  </details>`;
+  try{const qr=qrcode(0,"M");qr.addData(link);qr.make();$("#qr").innerHTML=qr.createSvgTag({cellSize:4,margin:0,scalable:true})}catch(e){$("#qr").textContent="QR"}
+  document.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{idx=+b.dataset.c;lectView()});
+  $("#go").onclick=()=>act("start",{text:qText});
+  $("#end").onclick=()=>act("stop",{});
+  $("#rs").onclick=()=>act("reset",{});
+  $("#sv").onclick=()=>{qText=$("#qt").value;ls.set("quiz_q",qText);qs=parse(qText);idx=0;lectView()};
+}
+
+if(IS_ADMIN){pollAdmin(true);setInterval(()=>pollAdmin(false),1000)}
+else{pollStudent();setInterval(pollStudent,1500)}
+</script>
+</body>
+</html>

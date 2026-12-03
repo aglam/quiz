@@ -79,7 +79,7 @@ function parse(t){
     return {q:r[0],a,c:m?"ABCD".indexOf(m[0].toUpperCase()):0};
   }).filter(Boolean);
 }
-let raw="",err="";
+let raw="",err="",info="",loadedQ=false,persist=false;
 
 /* ================= STUDENT ================= */
 let cid=ls.get("quiz_cid","");
@@ -145,6 +145,7 @@ async function pollAdmin(force){
   if(!pw){if(!$("#pw"))loginView();return}
   const a=document.activeElement;
   try{
+    if(!loadedQ){loadedQ=true;try{const q=await api("questions");qText=q.text;qs=parse(qText);persist=q.persistent;force=true}catch(e){loadedQ=false;throw e}}
     const d=await api("state");
     const k=JSON.stringify(d);
     if(k!==raw||force||err){raw=k;err="";adm=d;if(!(a&&a.id==="qt"))lectView()}
@@ -198,14 +199,18 @@ function lectView(){
   <details><summary>Ustawienia: pytania</summary>
    <p class="mut">Pytanie, 4 odpowiedzi (A–D), linia „Poprawna: X”. Pytania oddziel pustą linią.</p>
    <textarea id="qt">${esc(qText)}</textarea>
+   ${info?`<p class="pill">${esc(info)}</p>`:""}
+   <p class="mut">${persist?"Pytania są zapisywane trwale – zobaczysz je na każdym komputerze.":"Uwaga: pytania są zapisane tylko do czasu uśpienia serwera. Aby zapisywały się na stałe, skonfiguruj Upstash (instrukcja w odpowiedzi)."}</p>
    <p><button class="btn sec" id="sv">Zapisz pytania</button></p>
   </details>`;
   try{const qr=qrcode(0,"M");qr.addData(link);qr.make();$("#qr").innerHTML=qr.createSvgTag({cellSize:4,margin:0,scalable:true})}catch(e){$("#qr").textContent="QR"}
   document.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{idx=+b.dataset.c;lectView()});
-  $("#go").onclick=()=>act("start",{text:qText});
+  $("#go").onclick=()=>{qText=$("#qt").value;qs=parse(qText);info="";act("start",{text:qText})};
   $("#end").onclick=()=>act("stop",{});
   $("#rs").onclick=()=>act("reset",{});
-  $("#sv").onclick=()=>{qText=$("#qt").value;ls.set("quiz_q",qText);qs=parse(qText);idx=0;lectView()};
+  $("#sv").onclick=async()=>{qText=$("#qt").value;qs=parse(qText);idx=0;
+    try{await api("questions",{text:qText});err="";info="Zapisano na serwerze ("+qs.length+" pytań)."}catch(e){err="Nie udało się zapisać: "+e.message}
+    lectView()};
 }
 
 if(IS_ADMIN){pollAdmin(true);setInterval(()=>pollAdmin(false),1000)}

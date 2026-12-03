@@ -7,6 +7,43 @@ const PORT = process.env.PORT || 3000;
 const PASS = process.env.ADMIN_PASSWORD || "quiz123";
 if (!process.env.ADMIN_PASSWORD) console.log("UWAGA: ustaw zmienną ADMIN_PASSWORD (teraz hasło to: quiz123)");
 
+const SAMPLE = `Która planeta jest największa w Układzie Słonecznym?
+A) Mars
+B) Jowisz
+C) Wenus
+D) Merkury
+Poprawna: B
+
+Ile bitów ma jeden bajt?
+A) 4
+B) 6
+C) 8
+D) 16
+Poprawna: C`;
+
+// Trwałe zapisywanie pytań: Upstash Redis (jeśli ustawione zmienne), w przeciwnym razie plik (znika po uśpieniu serwera)
+const UURL = process.env.UPSTASH_REDIS_REST_URL, UTOK = process.env.UPSTASH_REDIS_REST_TOKEN;
+const QFILE = path.join(__dirname, "questions.txt");
+let qtext = SAMPLE;
+async function rcmd(arr) {
+  const r = await fetch(UURL, { method: "POST", headers: { Authorization: "Bearer " + UTOK }, body: JSON.stringify(arr) });
+  const d = await r.json();
+  if (d.error) throw new Error(d.error);
+  return d.result;
+}
+async function loadQ() {
+  try {
+    if (UURL) { const v = await rcmd(["GET", "quiz:questions"]); if (v) qtext = v; }
+    else if (fs.existsSync(QFILE)) qtext = fs.readFileSync(QFILE, "utf8");
+  } catch (e) { console.log("Nie udało się wczytać pytań:", e.message); }
+}
+async function saveQ(t) {
+  qtext = t;
+  if (UURL) await rcmd(["SET", "quiz:questions", t]);
+  else { try { fs.writeFileSync(QFILE, t); } catch (e) {} }
+}
+loadQ();
+
 let st = { sid: "", status: "idle", qs: [] };   // qs: {q, a[4], c}
 const votes = new Map();                         // cid -> { ans: {qi: c} }
 
@@ -68,9 +105,17 @@ const server = http.createServer(async (req, res) => {
         counts: counts(), participants: votes.size
       });
     }
+    if (p === "/api/admin/questions") {
+      if (req.method === "POST") {
+        const b = await readBody(req);
+        try { await saveQ(String(b.text || "")); } catch (e) { return json(res, 500, { error: "zapis nie powiódł się: " + e.message }); }
+      }
+      return json(res, 200, { text: qtext, persistent: !!UURL });
+    }
     if (p === "/api/admin/start" && req.method === "POST") {
       const b = await readBody(req);
-      const qs = parse(b.text || "");
+      if (typeof b.text === "string" && b.text !== qtext) { try { await saveQ(b.text); } catch (e) {} }
+      const qs = parse(typeof b.text === "string" ? b.text : qtext);
       if (!qs.length) return json(res, 400, { error: "brak poprawnych pytań" });
       st = { sid: String(Date.now()), status: "open", qs };
       votes.clear();
